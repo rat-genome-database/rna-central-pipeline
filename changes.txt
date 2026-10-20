@@ -1,3 +1,6 @@
+Oct 20, 2026
+  migrated to postgres; updated dependencies
+
 Aug 31, 2026
   multimatch conflicts are now logged only once (no duplicate messages)
 
