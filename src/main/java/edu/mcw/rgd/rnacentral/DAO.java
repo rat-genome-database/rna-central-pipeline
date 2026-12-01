@@ -9,9 +9,7 @@ import edu.mcw.rgd.datamodel.XdbId;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.List;
+import java.util.*;
 
 /**
  * @author mtutaj
@@ -32,8 +30,16 @@ public class DAO {
         return xdao.getConnectionInfo();
     }
 
-    public Gene getGeneByRgdId(int rgdId) throws Exception {
-        return gdao.getGene(rgdId);
+    /**
+     * get all active genes for given species (splice and allele genes are excluded)
+     * @return map of gene RGD ID to gene
+     */
+    public Map<Integer, Gene> getActiveGenes(int speciesTypeKey) throws Exception {
+        Map<Integer, Gene> genes = new HashMap<>();
+        for( Gene g: gdao.getActiveGenes(speciesTypeKey) ) {
+            genes.put(g.getRgdId(), g);
+        }
+        return genes;
     }
 
     /**

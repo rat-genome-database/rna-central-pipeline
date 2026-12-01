@@ -25,6 +25,8 @@ import java.util.*;
  */
 public class Main {
 
+    private static final String ALL_SPECIES = "All species"; // id-count summary: totals across species
+
     private final DAO dao = new DAO();
     private String version;
     private String pipelineName;
@@ -77,11 +79,11 @@ public class Main {
             speciesTypeKeys.removeIf(speciesTypeKey -> !SpeciesType.isSearchable(speciesTypeKey));
 
             // process every species in parallel
-            CounterPool counters = new CounterPool();
+            // per species: id count, plus inserted and deleted id counts (keys: 'species', 'species|inserted', 'species|deleted')
+            CounterPool idCounters = new CounterPool();
             speciesTypeKeys.parallelStream().forEach( speciesTypeKey -> {
                 try {
-                    int idCount = run(speciesTypeKey, refSeqFile, ensemblFile);
-                    counters.add(SpeciesType.getCommonName(speciesTypeKey), idCount);
+                    run(speciesTypeKey, refSeqFile, ensemblFile, idCounters);
                 } catch (Exception e) {
                     throw new RuntimeException(e);
                 }
@@ -89,13 +91,13 @@ public class Main {
 
             log.info("");
             log.info("=== RNACentral id count");
-            for( int speciesTypeKey: speciesTypeKeys ) {
-                String speciesName = SpeciesType.getCommonName(speciesTypeKey);
-                int count = counters.get(speciesName);
-                if( count>0 ) {
-                    log.info(String.format("%14s - %8d", speciesName, count));
-                }
-            }
+            speciesTypeKeys.stream()
+                .map(SpeciesType::getCommonName)
+                .filter(speciesName -> idCounters.get(speciesName)>0 || idCounters.get(speciesName+"|deleted")>0)
+                .sorted(Comparator.comparingInt((String speciesName) -> idCounters.get(speciesName)).reversed())
+                .forEach(speciesName -> log.info(formatIdCount(speciesName, idCounters)));
+            log.info("--------------------------");
+            log.info(formatIdCount(ALL_SPECIES, idCounters));
 
             ok = true;
         } finally {
@@ -105,6 +107,26 @@ public class Main {
             log.info((ok ? "===    time elapsed: " : "=== FAILED, time elapsed: ") + Utils.formatElapsedTime(startTime, System.currentTimeMillis()));
             log.info("");
         }
+    }
+
+    /**
+     * format summary line for a species, f.e. '         Mouse -   152,285  (inserted 12, deleted 3)';
+     * inserted / deleted counts are shown only when nonzero
+     */
+    String formatIdCount( String speciesName, CounterPool idCounters ) {
+
+        List<String> changes = new ArrayList<>();
+        int inserted = idCounters.get(speciesName+"|inserted");
+        if( inserted>0 ) {
+            changes.add("inserted " + Utils.formatThousands(inserted));
+        }
+        int deleted = idCounters.get(speciesName+"|deleted");
+        if( deleted>0 ) {
+            changes.add("deleted " + Utils.formatThousands(deleted));
+        }
+        String changeInfo = changes.isEmpty() ? "" : "  (" + String.join(", ", changes) + ")";
+
+        return String.format("%14s - %9s", speciesName, Utils.formatThousands(idCounters.get(speciesName))) + changeInfo;
     }
 
     String downloadFile( String externalFileName, String localFileName ) throws Exception {
@@ -117,7 +139,7 @@ public class Main {
         return fd.downloadNew();
     }
 
-    public int run(int speciesTypeKey, String refSeqFile, String ensemblFile) throws Exception {
+    public void run(int speciesTypeKey, String refSeqFile, String ensemblFile, CounterPool idCounters) throws Exception {
 
         // get taxon id for given species
         final String taxonId = Integer.toString(SpeciesType.getTaxonomicId(speciesTypeKey));
@@ -232,7 +254,13 @@ public class Main {
             }
         }
 
-        return idsMatching.size() + idsToBeInserted.size() - idsToBeDeleted.size();
+        idCounters.add(species, idsMatching.size() + idsToBeInserted.size());
+        idCounters.add(species+"|inserted", idsToBeInserted.size());
+        idCounters.add(species+"|deleted", idsToBeDeleted.size());
+
+        idCounters.add(ALL_SPECIES, idsMatching.size() + idsToBeInserted.size());
+        idCounters.add(ALL_SPECIES+"|inserted", idsToBeInserted.size());
+        idCounters.add(ALL_SPECIES+"|deleted", idsToBeDeleted.size());
     }
 
     void parseRefSeqFile( Set<XdbId> idsIncoming, String localFile, String taxonId, String species, CounterPool counters ) throws Exception {
@@ -339,6 +367,9 @@ public class Main {
 
         String localFile = downloadFile( getRgdMappingFile(), "data/rgd_mapping" );
 
+        // RGD IDs in the file can be retired, withdrawn or not genes at all: match only active genes
+        Map<Integer, Gene> activeGenes = dao.getActiveGenes(SpeciesType.RAT);
+
         BufferedReader in = Utils.openReader(localFile);
         String line;
         while( (line=in.readLine())!=null ) {
@@ -360,7 +391,7 @@ public class Main {
             counters.increment("linesProcessedForSpecies");
 
             int rgdId = Integer.parseInt(accId);
-            Gene gene = dao.getGeneByRgdId(rgdId);
+            Gene gene = activeGenes.get(rgdId);
             if( gene == null ) {
 
                 // todo: consider adding matching by gene symbol
