@@ -89,13 +89,11 @@ public class Main {
 
             log.info("");
             log.info("=== RNACentral id count");
-            for( int speciesTypeKey: speciesTypeKeys ) {
-                String speciesName = SpeciesType.getCommonName(speciesTypeKey);
-                int count = counters.get(speciesName);
-                if( count>0 ) {
-                    log.info(String.format("%14s - %8d", speciesName, count));
-                }
-            }
+            speciesTypeKeys.stream()
+                .map(SpeciesType::getCommonName)
+                .filter(speciesName -> counters.get(speciesName)>0)
+                .sorted(Comparator.comparingInt((String speciesName) -> counters.get(speciesName)).reversed())
+                .forEach(speciesName -> log.info(String.format("%14s - %9s", speciesName, Utils.formatThousands(counters.get(speciesName)))));
 
             ok = true;
         } finally {
@@ -232,7 +230,7 @@ public class Main {
             }
         }
 
-        return idsMatching.size() + idsToBeInserted.size() - idsToBeDeleted.size();
+        return idsMatching.size() + idsToBeInserted.size();
     }
 
     void parseRefSeqFile( Set<XdbId> idsIncoming, String localFile, String taxonId, String species, CounterPool counters ) throws Exception {
@@ -339,6 +337,9 @@ public class Main {
 
         String localFile = downloadFile( getRgdMappingFile(), "data/rgd_mapping" );
 
+        // RGD IDs in the file can be retired, withdrawn or not genes at all: match only active genes
+        Map<Integer, Gene> activeGenes = dao.getActiveGenes(SpeciesType.RAT);
+
         BufferedReader in = Utils.openReader(localFile);
         String line;
         while( (line=in.readLine())!=null ) {
@@ -360,7 +361,7 @@ public class Main {
             counters.increment("linesProcessedForSpecies");
 
             int rgdId = Integer.parseInt(accId);
-            Gene gene = dao.getGeneByRgdId(rgdId);
+            Gene gene = activeGenes.get(rgdId);
             if( gene == null ) {
 
                 // todo: consider adding matching by gene symbol

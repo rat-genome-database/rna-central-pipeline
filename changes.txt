@@ -1,3 +1,7 @@
+Dec 01, 2026
+  RNACentral id count summary: thousands separators, sorted by count (highest first); count no longer subtracts deleted ids;
+  rat RGD-file matching: only active genes are matched, unknown RGD ids no longer abort the run; updated dependencies
+
 Oct 20, 2026
   migrated to postgres; updated dependencies
 
